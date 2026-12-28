@@ -1,26 +1,47 @@
 name: Build
+
 on:
   workflow_dispatch:
-      inputs:
-        package_name:
-          description: "Package name of the game:"
-          required: true
+    inputs:
+      package_name:
+        description: "Package name of the game:"
+        required: true
+        default: "com.igenesoft.hide"
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
     - uses: actions/setup-java@v4
       with:
         distribution: temurin
         java-version: 11
         cache: gradle
-    - run: |
+
+    - name: Validate package name
+      run: |
+        PKG="${{ github.event.inputs.package_name }}"
+        PKG="$(echo "$PKG" | tr -d '[:space:]')"
+        if ! echo "$PKG" | grep -Eq '^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$'; then
+          echo "Invalid package name: $PKG"
+          exit 1
+        fi
+        echo "PKG=$PKG" >> $GITHUB_ENV
+
+    - name: Patch package name
+      run: |
         chmod +x ./gradlew
-        sed -i 's/moduleDescription = "/moduleDescription = "(${{ github.event.inputs.package_name }}) /g' module.gradle
-        sed -i "s/com.game.packagename/${{ github.event.inputs.package_name }}/g" module/src/main/cpp/game.h
-        ./gradlew :module:assembleRelease
+        sed -i "s/moduleDescription = \"/moduleDescription = \"($PKG) /g" module.gradle
+        sed -i "s/com.game.packagename/$PKG/g" module/src/main/cpp/game.h
+        grep -n "GamePackageName\|moduleDescription" module/src/main/cpp/game.h module.gradle
+
+    - name: Build
+      run: ./gradlew :module:assembleRelease
+
     - uses: actions/upload-artifact@v4
       with:
         name: zygisk-il2cppdumper
